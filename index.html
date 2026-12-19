@@ -1,0 +1,1602 @@
+<!DOCTYPE html>
+<html lang="mn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#6366F1">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>Өгүүлбэр Бүтээгч — Монгол хэлний дасгал</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter (great Cyrillic legibility) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <!-- Tone.js for gentle UI sound effects (no external audio files) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #F8FAFC;
+            color: #0F172A;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+
+        /* 3D tactile tile press effect (Duolingo style) */
+        .tile-btn {
+            transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.15s ease;
+            user-select: none;
+            touch-action: manipulation;
+        }
+        .tile-btn:active:not(:disabled) {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 0 rgba(0, 0, 0, 0.15) !important;
+        }
+
+        /* Pop-in animation */
+        @keyframes popIn {
+            0% { transform: scale(0.92); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Shake animation for wrong PIN or wrong answer */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .animate-shake {
+            animation: shake 0.35s ease-in-out;
+        }
+
+        /* Active word highlight during speech playback */
+        .speaking-highlight {
+            transform: scale(1.08) !important;
+            outline: 3px solid #6366F1;
+            outline-offset: 2px;
+            z-index: 10;
+        }
+
+        /* Safe area padding for mobile */
+        .safe-bottom {
+            padding-bottom: max(1rem, env(safe-area-inset-bottom));
+        }
+
+        /* Confetti piece */
+        @keyframes confettiFall {
+            0% { transform: translateY(-20vh) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(105vh) rotate(720deg); opacity: 0; }
+        }
+        .confetti-piece {
+            position: fixed;
+            top: 0;
+            width: 10px;
+            height: 14px;
+            border-radius: 3px;
+            z-index: 100;
+            pointer-events: none;
+            animation: confettiFall 2.4s ease-in forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Top Header: App Title, Sync Status, Streak, Stars -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3">
+        <div class="max-w-2xl mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-emerald-500 flex items-center justify-center text-white text-xl shadow-sm shrink-0">
+                    💬
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-lg font-black tracking-tight text-slate-800 leading-tight truncate">Өгүүлбэр Бүтээгч</h1>
+                    <div class="flex items-center gap-2">
+                        <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">Монгол хэлний дасгал</p>
+                        <span id="cloud-sync-badge" class="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0" title="Хадгалалтын төлөв">
+                            <span>☁️</span><span id="cloud-sync-text">Офлайн</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats Badges -->
+            <div class="flex items-center gap-2 shrink-0">
+                <div class="flex items-center gap-1.5 bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-full" title="Өдрийн цуваа">
+                    <span class="text-base">🔥</span>
+                    <span id="stat-streak" class="text-sm font-black text-orange-600">0</span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-rose-50 border border-rose-200 px-3 py-1.5 rounded-full" title="Зүрх">
+                    <span class="text-base">❤️</span>
+                    <span id="stat-hearts" class="text-sm font-black text-rose-600">5</span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full" title="Нийт од">
+                    <span class="text-base">⭐</span>
+                    <span id="stat-stars" class="text-sm font-black text-amber-600">0</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 w-full max-w-2xl mx-auto px-4 py-4 pb-24 space-y-4">
+
+        <!-- 30-Day Roblox Reward Progress Bar -->
+        <section class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-xl shadow-sm text-white shrink-0">
+                        🎮
+                    </div>
+                    <div>
+                        <h2 class="text-sm font-black text-slate-800 leading-tight">Roblox шагнал</h2>
+                        <p class="text-[11px] font-bold text-slate-400">30 өдөр дараалан дасгал хийгээд аваарай</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <span id="roblox-progress-text" class="text-xs font-black text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-full">
+                        0 / 30 өдөр
+                    </span>
+                    <button id="btn-open-sync" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 flex items-center justify-center text-base transition" title="Төхөөрөмж холбох">
+                        🔗
+                    </button>
+                    <button id="btn-open-streak-editor" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 flex items-center justify-center text-base transition" title="Туслах тохиргоо">
+                        ⚙️
+                    </button>
+                </div>
+            </div>
+
+            <!-- Progress Track -->
+            <div class="relative pt-1">
+                <div class="w-full h-4 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                    <div id="roblox-progress-bar" class="h-full bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-500 rounded-full transition-all duration-500" style="width: 0%;"></div>
+                </div>
+                <!-- Milestone Labels -->
+                <div class="flex justify-between text-[10px] font-black text-slate-400 mt-1.5 px-0.5">
+                    <span>0</span>
+                    <span>7</span>
+                    <span>14</span>
+                    <span>21</span>
+                    <span class="text-indigo-600">30 🎁</span>
+                </div>
+                <p id="roblox-freeze-text" class="text-[10px] font-black text-sky-600 text-center mt-1"></p>
+            </div>
+        </section>
+
+        <!-- Daily Goal -->
+        <section class="bg-white rounded-3xl p-3 border-2 border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-black text-slate-700">🎯 Өнөөдрийн зорилго</span>
+                <span id="daily-goal-text" class="text-xs font-black text-emerald-600">0 / 10</span>
+            </div>
+            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                <div id="daily-goal-bar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-500 rounded-full transition-all duration-500" style="width:0%"></div>
+            </div>
+        </section>
+
+        <!-- Color-coded SOV Legend -->
+        <section class="flex flex-wrap items-center justify-center gap-2 text-xs font-black">
+            <span class="px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Хэн? (Цэнхэр)</span>
+            <span class="text-slate-300">→</span>
+            <span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Юу? / Хаана? (Шар)</span>
+            <span class="text-slate-300">→</span>
+            <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Яах вэ? (Ногоон)</span>
+        </section>
+
+        <!-- ==================== PRACTICE TAB ==================== -->
+        <section id="view-practice" class="space-y-4">
+            <!-- Level Selector Grid -->
+            <div id="level-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <!-- Populated by JavaScript -->
+            </div>
+
+            <!-- Active Exercise Arena (hidden until a level is chosen) -->
+            <div id="exercise-arena" class="hidden bg-white rounded-3xl p-4 sm:p-5 border-2 border-slate-200 shadow-sm space-y-4 animate-pop">
+                <!-- Arena Header -->
+                <div class="flex items-center justify-between gap-2">
+                    <button id="btn-back-levels" class="tile-btn px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-xs font-black text-slate-600">
+                        ← Буцах
+                    </button>
+                    <div class="text-center flex-1">
+                        <span id="exercise-level-title" class="text-xs font-black text-slate-400 uppercase tracking-wider">Түвшин 1</span>
+                        <div class="w-full max-w-[160px] h-2 bg-slate-100 rounded-full mx-auto mt-1 overflow-hidden">
+                            <div id="exercise-progress-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: 0%;"></div>
+                        </div>
+                    </div>
+                    <button id="btn-listen-prompt" class="tile-btn w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 text-lg flex items-center justify-center" title="Дахин сонсох">
+                        🔊
+                    </button>
+                </div>
+
+                <div id="lesson-body" class="space-y-4">
+                <!-- Visual Prompt Card -->
+                <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200 text-center space-y-1.5">
+                    <div id="exercise-emoji" class="text-5xl sm:text-6xl leading-none py-1">💧</div>
+                    <p id="exercise-hint" class="text-sm font-black text-slate-700">Энэ өгүүлбэрийг бүтээгээрэй:</p>
+                    <p id="exercise-prompt-text" class="text-lg font-black text-indigo-600">Би ус уумаар байна</p>
+                </div>
+
+                <!-- Sentence Answer Drop Zone -->
+                <div id="answer-wrap" class="space-y-1.5">
+                    <div class="flex items-center justify-between px-1">
+                        <span class="text-[11px] font-black text-slate-400 uppercase tracking-wider">Таны өгүүлбэр</span>
+                        <button id="btn-clear-answer" class="text-[11px] font-black text-rose-500 hover:underline">Цэвэрлэх</button>
+                    </div>
+                    <div id="answer-zone" class="min-h-[76px] p-3 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 flex flex-wrap gap-2 items-center justify-center">
+                        <span class="text-xs font-bold text-slate-400">Доорх үгэн блокууд дээр дарж энд байрлуулна уу</span>
+                    </div>
+                </div>
+
+                <!-- Word Bank -->
+                <div class="space-y-1.5">
+                    <span class="text-[11px] font-black text-slate-400 uppercase tracking-wider px-1">Үгсийн сан</span>
+                    <div id="word-bank" class="flex flex-wrap gap-2.5 justify-center py-2">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Feedback Banner -->
+                <div id="feedback-banner" class="hidden rounded-2xl p-3 text-center font-black text-sm animate-pop"></div>
+
+                <!-- Action Buttons -->
+                <div class="flex gap-2.5 pt-1">
+                    <button id="btn-check-answer" class="flex-1 tile-btn py-3.5 rounded-2xl bg-emerald-500 border-2 border-emerald-600 text-white font-black text-base shadow-[0_4px_0_0_#059669] disabled:opacity-50 disabled:cursor-not-allowed">
+                        Шалгах
+                    </button>
+                    <button id="btn-next-exercise" class="hidden flex-1 tile-btn py-3.5 rounded-2xl bg-indigo-500 border-2 border-indigo-600 text-white font-black text-base shadow-[0_4px_0_0_#4F46E5]">
+                        Дараагийнх →
+                    </button>
+                </div>
+                </div>
+                <div id="fill-zone" class="hidden"></div>
+                <!-- Lesson summary -->
+                <div id="lesson-summary" class="hidden text-center space-y-3 py-4">
+                    <div class="text-6xl">🏆</div>
+                    <h3 class="text-xl font-black text-slate-800">Хичээл дууслаа!</h3>
+                    <p id="summary-text" class="text-sm font-bold text-slate-600"></p>
+                    <p id="summary-unlock" class="text-sm font-black text-indigo-600"></p>
+                    <button id="btn-summary-done" class="w-full tile-btn py-3.5 rounded-2xl bg-emerald-500 border-2 border-emerald-600 text-white font-black text-base shadow-[0_4px_0_0_#059669]">Үргэлжлүүлэх</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TALK (FREE-BUILD) TAB ==================== -->
+        <section id="view-talk" class="hidden space-y-4">
+            <!-- Built Sentence Display -->
+            <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                    <h2 class="text-sm font-black text-slate-800">🗣️ Чөлөөт яриа (Talk Mode)</h2>
+                    <!-- Slow / Normal Speech Toggle -->
+                    <button id="btn-toggle-speed" class="tile-btn px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-black text-indigo-700">
+                        🐢 Удаан
+                    </button>
+                </div>
+
+                <!-- Selected Sentence Bar -->
+                <div id="talk-sentence-bar" class="min-h-[80px] p-3 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 flex flex-wrap gap-2 items-center">
+                    <span class="text-xs font-bold text-slate-400">Үгэн дээр дарж өөрийнхөө хэлэх өгүүлбэрийг бүтээгээрэй...</span>
+                </div>
+
+                <!-- Talk Controls -->
+                <div class="flex gap-2">
+                    <button id="btn-talk-speak" class="flex-1 tile-btn py-3 rounded-2xl bg-indigo-500 border-2 border-indigo-600 text-white font-black text-sm shadow-[0_3px_0_0_#4F46E5] flex items-center justify-center gap-2">
+                        <span>🔊</span><span>Уншуулах</span>
+                    </button>
+                    <button id="btn-talk-backspace" class="tile-btn px-4 py-3 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-800 font-black text-sm shadow-[0_3px_0_0_#FCD34D]" title="Сүүлийн үгийг устгах">
+                        ⌫
+                    </button>
+                    <button id="btn-talk-clear" class="tile-btn px-4 py-3 rounded-2xl bg-rose-50 border-2 border-rose-200 text-rose-600 font-black text-sm shadow-[0_3px_0_0_#FECDD3]" title="Бүгдийг арилгах">
+                        🗑️
+                    </button>
+                </div>
+
+                <!-- Quick Everyday Presets -->
+                <div class="pt-1">
+                    <p class="text-[11px] font-black text-slate-400 uppercase tracking-wider mb-1.5">Хурдан хэлэх үгс</p>
+                    <div id="talk-presets" class="flex flex-wrap gap-1.5">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Categorized Word Board -->
+            <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-4">
+                <div>
+                    <p class="text-xs font-black text-blue-700 mb-2">Хэн? (Who)</p>
+                    <div id="talk-who" class="flex flex-wrap gap-2"></div>
+                </div>
+                <div>
+                    <p class="text-xs font-black text-amber-700 mb-2">Юу? / Хаана? (What / Where)</p>
+                    <div id="talk-what" class="flex flex-wrap gap-2"></div>
+                </div>
+                <div>
+                    <p class="text-xs font-black text-emerald-700 mb-2">Яах вэ? (Action / Feeling)</p>
+                    <div id="talk-verb" class="flex flex-wrap gap-2"></div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 safe-bottom">
+        <div class="max-w-2xl mx-auto flex gap-2 p-2.5">
+            <button id="tab-practice" class="flex-1 tile-btn py-2.5 rounded-2xl bg-indigo-50 border-2 border-indigo-500 text-indigo-700 font-black text-sm flex items-center justify-center gap-2">
+                <span>🎯</span><span>Дасгал</span>
+            </button>
+            <button id="tab-talk" class="flex-1 tile-btn py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-slate-600 font-black text-sm flex items-center justify-center gap-2">
+                <span>🗣️</span><span>Ярих</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-black px-4 py-2.5 rounded-full shadow-lg pointer-events-none animate-pop"></div>
+
+    <!-- 30-Day Roblox Celebration Modal -->
+    <div id="modal-roblox-celebration" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 w-full max-w-sm border-2 border-indigo-200 shadow-2xl text-center space-y-4 animate-pop">
+            <div class="text-6xl">🎉🎮🎁</div>
+            <h3 class="text-2xl font-black text-slate-800">Баяр хүргэе!</h3>
+            <p class="text-sm font-bold text-slate-600">
+                Чи <span class="text-indigo-600 font-black">30 өдөр</span> дараалан Монгол өгүүлбэрээ амжилттай бүтээлээ! Одоо <span class="text-purple-600 font-black">Roblox</span> шагналаа авах эрхтэй боллоо!
+            </p>
+            <button id="btn-close-celebration" class="w-full tile-btn py-3 rounded-2xl bg-indigo-500 border-2 border-indigo-600 text-white font-black text-sm shadow-[0_4px_0_0_#4F46E5]">
+                Гайхалтай! Хаах
+            </button>
+            <button id="btn-reset-new-month" class="w-full py-2 text-xs font-black text-slate-400 hover:text-slate-600">
+                Шинэ сарын цуваа эхлүүлэх (Туслах)
+            </button>
+        </div>
+    </div>
+
+    <!-- Parent / Helper PIN Prompt Modal -->
+    <div id="modal-pin-prompt" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div id="pin-card" class="bg-white rounded-3xl p-5 w-full max-w-xs border-2 border-slate-200 shadow-xl space-y-4 animate-pop">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-black text-slate-800">🔒 Туслахын нууц үг</h3>
+                <button id="btn-close-pin" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
+            </div>
+            <p class="text-xs font-bold text-slate-500">Тохиргоо руу орохын тулд нууц үгээ (PIN) оруулна уу.</p>
+            <div>
+                <input id="input-pin-code" type="password" inputmode="numeric" maxlength="8" placeholder="••••" class="w-full text-center tracking-[0.5em] text-2xl font-black text-slate-800 bg-slate-50 border-2 border-slate-300 rounded-2xl py-2.5 focus:outline-none focus:border-indigo-500">
+                <p id="pin-error-text" class="hidden text-center text-xs font-black text-rose-500 mt-2">Нууц үг буруу байна!</p>
+            </div>
+            <button id="btn-submit-pin" class="w-full tile-btn py-3 rounded-2xl bg-indigo-500 border-2 border-indigo-600 text-white font-black text-sm shadow-[0_3px_0_0_#4F46E5]">
+                Нэвтрэх
+            </button>
+        </div>
+    </div>
+
+    <!-- Parent / Helper Streak Editor Modal -->
+    <div id="modal-streak-editor" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-white rounded-3xl p-5 w-full max-w-sm border-2 border-slate-200 shadow-xl space-y-4 animate-pop my-auto">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-black text-slate-800">⚙️ Туслах тохиргоо</h3>
+                <button id="btn-close-editor" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
+            </div>
+
+            <!-- Streak Control -->
+            <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-2">
+                <p class="text-xs font-black text-slate-600 uppercase tracking-wider">Roblox 30 өдрийн цуваа</p>
+                <div class="flex items-center justify-center gap-3 py-1">
+                    <button id="btn-streak-minus" class="tile-btn w-11 h-11 rounded-2xl bg-white border-2 border-slate-300 text-slate-700 font-black text-lg shadow-[0_3px_0_0_#CBD5E1]">-1</button>
+                    <div class="text-center min-w-[88px]">
+                        <input id="input-streak-value" type="number" min="0" max="30" class="w-20 text-center text-2xl font-black text-indigo-600 bg-indigo-50 border-2 border-indigo-200 rounded-2xl py-1 focus:outline-none focus:border-indigo-500">
+                        <div class="text-[10px] font-bold text-slate-400 mt-0.5">/ 30 өдөр</div>
+                    </div>
+                    <button id="btn-streak-plus" class="tile-btn w-11 h-11 rounded-2xl bg-indigo-50 border-2 border-indigo-300 text-indigo-700 font-black text-lg shadow-[0_3px_0_0_#A5B4FC]">+1</button>
+                </div>
+                <div class="flex gap-2">
+                    <button id="btn-streak-reset" class="flex-1 tile-btn py-2.5 rounded-2xl bg-rose-50 border-2 border-rose-200 text-rose-600 font-black text-xs shadow-[0_3px_0_0_#FECDD3]">
+                        Цуваа 0 болгох
+                    </button>
+                    <button id="btn-stars-reset" class="flex-1 tile-btn py-2.5 rounded-2xl bg-amber-50 border-2 border-amber-200 text-amber-700 font-black text-xs shadow-[0_3px_0_0_#FDE68A]">
+                        Од 0 болгох
+                    </button>
+                </div>
+            </div>
+
+            <!-- Change PIN Control -->
+            <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200 space-y-2">
+                <p class="text-xs font-black text-slate-600 uppercase tracking-wider">Нууц үг (PIN) солих</p>
+                <div class="flex gap-2">
+                    <input id="input-new-pin" type="password" inputmode="numeric" maxlength="8" placeholder="Шинэ PIN" class="flex-1 text-center font-black text-slate-800 bg-white border-2 border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500">
+                    <button id="btn-save-pin" class="tile-btn px-4 py-2 rounded-xl bg-slate-800 text-white font-black text-xs shadow-[0_3px_0_0_#0F172A]">
+                        Солих
+                    </button>
+                </div>
+            </div>
+
+            <button id="btn-streak-save" class="w-full tile-btn py-3 rounded-2xl bg-indigo-500 border-2 border-indigo-600 text-white font-black text-sm shadow-[0_3px_0_0_#4F46E5]">
+                Хадгалах
+            </button>
+        </div>
+    </div>
+
+    <!-- Out of hearts -->
+    <div id="modal-no-hearts" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-6 w-full max-w-sm border-2 border-rose-200 shadow-xl text-center space-y-3 animate-pop">
+            <div class="text-6xl">💔</div>
+            <h3 class="text-xl font-black text-slate-800">Зүрх дууслаа</h3>
+            <p class="text-sm font-bold text-slate-600">Жаахан амраад, эсвэл Ярих хэсэгт чөлөөтэй ярьж болно.</p>
+            <p id="no-hearts-wait" class="text-xs font-black text-rose-500"></p>
+            <button id="btn-no-hearts-ok" class="w-full tile-btn py-3 rounded-2xl bg-indigo-500 border-2 border-indigo-600 text-white font-black text-sm shadow-[0_3px_0_0_#4F46E5]">За, ойлголоо</button>
+        </div>
+    </div>
+
+    <!-- Device Sync Modal (no PIN needed: he can link his own devices) -->
+    <div id="modal-sync" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl p-5 w-full max-w-sm border-2 border-slate-200 shadow-xl space-y-4 animate-pop">
+            <div class="flex items-center justify-between">
+                <h3 class="text-lg font-black text-slate-800">🔗 Төхөөрөмж холбох</h3>
+                <button id="btn-close-sync" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-black">✕</button>
+            </div>
+            <!-- Cloud Storage Status & Account Info -->
+            <div class="bg-indigo-50 rounded-2xl p-3 border border-indigo-200 space-y-1">
+                <div class="flex items-center justify-between">
+                    <p class="text-xs font-black text-indigo-800">☁️ Үүлэн хадгалалт (Cloud)</p>
+                    <span id="modal-sync-status" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-indigo-600 border border-indigo-200">Шалгаж байна...</span>
+                </div>
+                <p class="text-[10px] font-bold text-indigo-500">Өөр төхөөрөмж дээр ижил дэвшлээ ашиглахын тулд энэ кодыг тэнд оруулна:</p>
+                <p id="modal-sync-code" class="text-xl font-black tracking-[0.2em] text-indigo-700 text-center select-all py-1">—</p>
+                <div class="flex gap-2">
+                    <input id="input-link-code" type="text" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="Өөр төхөөрөмжийн код" class="flex-1 min-w-0 text-center font-black uppercase text-slate-800 bg-white border-2 border-indigo-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500">
+                    <button id="btn-link-code" class="tile-btn px-4 py-2 rounded-xl bg-indigo-600 text-white font-black text-xs shadow-[0_3px_0_0_#3730A3]">Холбох</button>
+                </div>
+                <p id="modal-user-id" class="text-[10px] font-bold text-indigo-500 break-all">Төхөөрөмж дээр хадгалагдсан</p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        /* =========================================================
+           1. DATA: Mongolian Vocabulary & Progressive Levels
+           ========================================================= */
+        const STORAGE_KEY = 'mn_sentence_builder_v1';
+
+        const VOCAB = {
+            who: [
+                { text: 'Би', emoji: '🙋', type: 'who' },
+                { text: 'Чи', emoji: '👉', type: 'who' },
+                { text: 'Ээж', emoji: '👩', type: 'who' },
+                { text: 'Аав', emoji: '👨', type: 'who' },
+                { text: 'Найз', emoji: '🧒', type: 'who' }
+            ],
+            what: [
+                { text: 'ус', emoji: '💧', type: 'what' },
+                { text: 'хоол', emoji: '🍲', type: 'what' },
+                { text: 'сүү', emoji: '🥛', type: 'what' },
+                { text: 'алим', emoji: '🍎', type: 'what' },
+                { text: 'тоглоом', emoji: '🎮', type: 'what' },
+                { text: 'ном', emoji: '📘', type: 'what' },
+                { text: 'гэр', emoji: '🏠', type: 'what' },
+                { text: 'сургууль', emoji: '🏫', type: 'what' },
+                { text: 'гадна', emoji: '🌳', type: 'what' },
+                { text: 'жорлон', emoji: '🚻', type: 'what' }
+            ],
+            verb: [
+                { text: 'уумаар байна', emoji: '🥤', type: 'verb' },
+                { text: 'идмээр байна', emoji: '🍽️', type: 'verb' },
+                { text: 'тоглох дуртай', emoji: '😄', type: 'verb' },
+                { text: 'уншъя', emoji: '📖', type: 'verb' },
+                { text: 'явъя', emoji: '🚶', type: 'verb' },
+                { text: 'хэрэгтэй', emoji: '⭐', type: 'verb' },
+                { text: 'өгөөч', emoji: '🙏', type: 'verb' },
+                { text: 'туслаач', emoji: '🤝', type: 'verb' },
+                { text: 'унтмаар байна', emoji: '😴', type: 'verb' }
+            ]
+        };
+
+        const TALK_PRESETS = [
+            { label: '💧 Ус өгөөч', words: [ { text: 'ус', emoji: '💧', type: 'what' }, { text: 'өгөөч', emoji: '🙏', type: 'verb' } ] },
+            { label: '🍲 Хоол идмээр байна', words: [ { text: 'Би', emoji: '🙋', type: 'who' }, { text: 'хоол', emoji: '🍲', type: 'what' }, { text: 'идмээр байна', emoji: '🍽️', type: 'verb' } ] },
+            { label: '🚻 Жорлон явъя', words: [ { text: 'жорлон', emoji: '🚻', type: 'what' }, { text: 'явъя', emoji: '🚶', type: 'verb' } ] },
+            { label: '🎮 Тоглоом тоглох дуртай', words: [ { text: 'Би', emoji: '🙋', type: 'who' }, { text: 'тоглоом', emoji: '🎮', type: 'what' }, { text: 'тоглох дуртай', emoji: '😄', type: 'verb' } ] }
+        ];
+
+        const BANK = [{"id": "lvl1", "title": "Түвшин 1: Хоёр үг", "desc": "Хэрэгтэй зүйлээ хэлье", "emoji": "🌱", "color": "from-emerald-400 to-teal-500", "sentences": [{"emoji": "💧", "parts": [{"text": "ус", "emoji": "💧", "type": "what"}, {"text": "өгөөч", "emoji": "🙏", "type": "verb"}]}, {"emoji": "🍲", "parts": [{"text": "хоол", "emoji": "🍲", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "🏠", "parts": [{"text": "гэртээ", "emoji": "🏠", "type": "what"}, {"text": "харья", "emoji": "🚶", "type": "verb"}]}, {"emoji": "🥛", "parts": [{"text": "сүү", "emoji": "🥛", "type": "what"}, {"text": "өгөөч", "emoji": "🙏", "type": "verb"}]}, {"emoji": "🍎", "parts": [{"text": "алим", "emoji": "🍎", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "📘", "parts": [{"text": "ном", "emoji": "📘", "type": "what"}, {"text": "өгөөч", "emoji": "🙏", "type": "verb"}]}, {"emoji": "🚻", "parts": [{"text": "нойл", "emoji": "🚻", "type": "what"}, {"text": "оръё", "emoji": "🚶", "type": "verb"}]}, {"emoji": "🌳", "parts": [{"text": "гадаа", "emoji": "🌳", "type": "what"}, {"text": "гаръя", "emoji": "🚶", "type": "verb"}]}, {"emoji": "🍞", "parts": [{"text": "талх", "emoji": "🍞", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "🍵", "parts": [{"text": "цай", "emoji": "🍵", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}]}, {"id": "lvl2", "title": "Түвшин 2: Би юу хүсэж байна?", "desc": "Хэн? + Юу? + Яах вэ?", "emoji": "💧", "color": "from-blue-400 to-indigo-500", "sentences": [{"emoji": "🥤", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ус", "emoji": "💧", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "🍎", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "алим", "emoji": "🍎", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "🥛", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "сүү", "emoji": "🥛", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "🍞", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "талх", "emoji": "🍞", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "🍵", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "цай", "emoji": "🍵", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "🍲", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "хоол", "emoji": "🍲", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "📘", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ном", "emoji": "📘", "type": "what"}, {"text": "уншмаар байна", "emoji": "📖", "type": "verb"}]}, {"emoji": "🎮", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "тоглоом", "emoji": "🎮", "type": "what"}, {"text": "тогломоор байна", "emoji": "😄", "type": "verb"}]}, {"emoji": "🏠", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "гэртээ", "emoji": "🏠", "type": "what"}, {"text": "харихыг хүсэж байна", "emoji": "🚶", "type": "verb"}]}, {"emoji": "😴", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "унтмаар байна", "emoji": "😴", "type": "verb"}]}, {"emoji": "🤤", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "өлсөж байна", "emoji": "🤤", "type": "verb"}]}, {"emoji": "🥵", "parts": [{"text": "Ам", "emoji": "🥵", "type": "what"}, {"text": "цангаж байна", "emoji": "🥵", "type": "verb"}]}]}, {"id": "lvl3", "title": "Түвшин 3: Гэр бүл", "desc": "Аав, ээж, найзтайгаа ярья", "emoji": "👨‍👩‍👦", "color": "from-amber-400 to-orange-500", "sentences": [{"emoji": "🍳", "parts": [{"text": "Ээж", "emoji": "👩", "type": "who"}, {"text": "хоол", "emoji": "🍲", "type": "what"}, {"text": "хийж байна", "emoji": "🍳", "type": "verb"}]}, {"emoji": "💼", "parts": [{"text": "Аав", "emoji": "👨", "type": "who"}, {"text": "ажил", "emoji": "💼", "type": "what"}, {"text": "хийж байна", "emoji": "🛠️", "type": "verb"}]}, {"emoji": "📖", "parts": [{"text": "Эгч", "emoji": "👧", "type": "who"}, {"text": "ном", "emoji": "📘", "type": "what"}, {"text": "уншиж байна", "emoji": "📖", "type": "verb"}]}, {"emoji": "🎮", "parts": [{"text": "Ах", "emoji": "👦", "type": "who"}, {"text": "тоглоом", "emoji": "🎮", "type": "what"}, {"text": "тоглож байна", "emoji": "😄", "type": "verb"}]}, {"emoji": "📰", "parts": [{"text": "Өвөө", "emoji": "👴", "type": "who"}, {"text": "сонин", "emoji": "📰", "type": "what"}, {"text": "уншиж байна", "emoji": "📖", "type": "verb"}]}, {"emoji": "🍵", "parts": [{"text": "Эмээ", "emoji": "👵", "type": "who"}, {"text": "цай", "emoji": "🍵", "type": "what"}, {"text": "ууж байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "❤️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ээждээ", "emoji": "👩", "type": "what"}, {"text": "хайртай", "emoji": "❤️", "type": "verb"}]}, {"emoji": "💙", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "аавдаа", "emoji": "👨", "type": "what"}, {"text": "хайртай", "emoji": "❤️", "type": "verb"}]}, {"emoji": "🤝", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ээжид", "emoji": "👩", "type": "what"}, {"text": "тусалмаар байна", "emoji": "🤝", "type": "verb"}]}, {"emoji": "🎲", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "хамт", "emoji": "🤗", "type": "what"}, {"text": "тоглоё", "emoji": "🎲", "type": "verb"}]}, {"emoji": "🍽️", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "хамт", "emoji": "🤗", "type": "what"}, {"text": "хоол идье", "emoji": "🍽️", "type": "verb"}]}]}, {"id": "lvl4", "title": "Түвшин 4: Сургууль", "desc": "Сургууль дээрх өдөр", "emoji": "🏫", "color": "from-purple-400 to-fuchsia-500", "sentences": [{"emoji": "🏫", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "сургууль руу", "emoji": "🏫", "type": "what"}, {"text": "явж байна", "emoji": "🚶", "type": "verb"}]}, {"emoji": "📚", "parts": [{"text": "Багш", "emoji": "🧑‍🏫", "type": "who"}, {"text": "хичээл", "emoji": "📚", "type": "what"}, {"text": "орж байна", "emoji": "🧑‍🏫", "type": "verb"}]}, {"emoji": "✏️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "дэвтэр дээрээ", "emoji": "📓", "type": "what"}, {"text": "бичиж байна", "emoji": "✏️", "type": "verb"}]}, {"emoji": "📘", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ном", "emoji": "📘", "type": "what"}, {"text": "уншиж байна", "emoji": "📖", "type": "verb"}]}, {"emoji": "🎨", "parts": [{"text": "Найз", "emoji": "🧒", "type": "who"}, {"text": "зураг", "emoji": "🎨", "type": "what"}, {"text": "зурж байна", "emoji": "🖍️", "type": "verb"}]}, {"emoji": "🙋", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "багшаас", "emoji": "🧑‍🏫", "type": "what"}, {"text": "асууя", "emoji": "🙋", "type": "verb"}]}, {"emoji": "📚", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "хамт", "emoji": "🤗", "type": "what"}, {"text": "суралцаж байна", "emoji": "📚", "type": "verb"}]}, {"emoji": "🤝", "parts": [{"text": "Найз", "emoji": "🧒", "type": "who"}, {"text": "надад", "emoji": "🙋", "type": "what"}, {"text": "тусалсан", "emoji": "🤝", "type": "verb"}]}, {"emoji": "📝", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "даалгавраа", "emoji": "📝", "type": "what"}, {"text": "хийсэн", "emoji": "✅", "type": "verb"}]}, {"emoji": "👏", "parts": [{"text": "Багш", "emoji": "🧑‍🏫", "type": "who"}, {"text": "намайг", "emoji": "🙋", "type": "what"}, {"text": "магтсан", "emoji": "👏", "type": "verb"}]}]}, {"id": "lvl5", "title": "Түвшин 5: Миний мэдрэмж", "desc": "Өөрийн мэдрэмжээ хэлье", "emoji": "😊", "color": "from-pink-400 to-rose-500", "sentences": [{"emoji": "😄", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "баяртай байна", "emoji": "😄", "type": "verb"}]}, {"emoji": "😢", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "гунигтай байна", "emoji": "😢", "type": "verb"}]}, {"emoji": "😩", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ядарсан байна", "emoji": "😩", "type": "verb"}]}, {"emoji": "😠", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "уурласан байна", "emoji": "😠", "type": "verb"}]}, {"emoji": "😨", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "айж байна", "emoji": "😨", "type": "verb"}]}, {"emoji": "🤕", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "өвдөж байна", "emoji": "🤕", "type": "verb"}]}, {"emoji": "🤕", "parts": [{"text": "Миний", "emoji": "🙋", "type": "who"}, {"text": "толгой", "emoji": "🤕", "type": "what"}, {"text": "өвдөж байна", "emoji": "🤕", "type": "verb"}]}, {"emoji": "🤢", "parts": [{"text": "Миний", "emoji": "🙋", "type": "who"}, {"text": "гэдэс", "emoji": "🤢", "type": "what"}, {"text": "өвдөж байна", "emoji": "🤢", "type": "verb"}]}, {"emoji": "🆘", "parts": [{"text": "Надад", "emoji": "🙋", "type": "who"}, {"text": "тусламж", "emoji": "🆘", "type": "what"}, {"text": "хэрэгтэй байна", "emoji": "⭐", "type": "verb"}]}, {"emoji": "👂", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "дахин", "emoji": "🔁", "type": "what"}, {"text": "сонсмоор байна", "emoji": "👂", "type": "verb"}]}]}, {"id": "lvl6", "title": "Түвшин 6: Хаана? Хэзээ?", "desc": "Хаашаа явах, юу хийхээ ярья", "emoji": "🗺️", "color": "from-cyan-400 to-sky-500", "sentences": [{"emoji": "🛒", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "дэлгүүр", "emoji": "🛒", "type": "what"}, {"text": "явмаар байна", "emoji": "🚶", "type": "verb"}]}, {"emoji": "🌳", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "цэцэрлэгт хүрээлэн", "emoji": "🌳", "type": "what"}, {"text": "явъя", "emoji": "🚶", "type": "verb"}]}, {"emoji": "🚗", "parts": [{"text": "Аав", "emoji": "👨", "type": "who"}, {"text": "машин", "emoji": "🚗", "type": "what"}, {"text": "жолоодож байна", "emoji": "🚗", "type": "verb"}]}, {"emoji": "🛍️", "parts": [{"text": "Ээж", "emoji": "👩", "type": "who"}, {"text": "дэлгүүрээс", "emoji": "🛒", "type": "what"}, {"text": "авсан", "emoji": "🛍️", "type": "verb"}]}, {"emoji": "☀️", "parts": [{"text": "Өнөөдөр", "emoji": "☀️", "type": "what"}, {"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "тоглоно", "emoji": "🎮", "type": "verb"}]}, {"emoji": "🌙", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "маргааш", "emoji": "🌙", "type": "what"}, {"text": "сургуульд явна", "emoji": "🏫", "type": "verb"}]}, {"emoji": "🧒", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "найзтайгаа", "emoji": "🧒", "type": "what"}, {"text": "тоглоно", "emoji": "🎮", "type": "verb"}]}, {"emoji": "🏠", "parts": [{"text": "Эмээ", "emoji": "👵", "type": "who"}, {"text": "гэртээ", "emoji": "🏠", "type": "what"}, {"text": "байна", "emoji": "🛋️", "type": "verb"}]}, {"emoji": "⚽", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "гадаа", "emoji": "🌳", "type": "what"}, {"text": "тоглож байна", "emoji": "⚽", "type": "verb"}]}, {"emoji": "🎬", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "кино", "emoji": "🎬", "type": "what"}, {"text": "үзье", "emoji": "🍿", "type": "verb"}]}]}, {"id": "lvl7", "title": "Түвшин 7: Амьтад", "desc": "Дуртай амьтдаа хэлье", "emoji": "🐶", "color": "from-lime-400 to-green-500", "sentences": [{"emoji": "🐶", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "нохой", "emoji": "🐶", "type": "what"}, {"text": "харж байна", "emoji": "👀", "type": "verb"}]}, {"emoji": "🐱", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "муур", "emoji": "🐱", "type": "what"}, {"text": "харж байна", "emoji": "👀", "type": "verb"}]}, {"emoji": "🦴", "parts": [{"text": "Нохой", "emoji": "🐶", "type": "who"}, {"text": "яс", "emoji": "🦴", "type": "what"}, {"text": "идэж байна", "emoji": "🍖", "type": "verb"}]}, {"emoji": "🥛", "parts": [{"text": "Муур", "emoji": "🐱", "type": "who"}, {"text": "сүү", "emoji": "🥛", "type": "what"}, {"text": "ууж байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "🐴", "parts": [{"text": "Морь", "emoji": "🐴", "type": "who"}, {"text": "өвс", "emoji": "🌿", "type": "what"}, {"text": "идэж байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "🐦", "parts": [{"text": "Шувуу", "emoji": "🐦", "type": "who"}, {"text": "тэнгэрт", "emoji": "🌳", "type": "what"}, {"text": "нисэж байна", "emoji": "🕊️", "type": "verb"}]}, {"emoji": "🏇", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "морь", "emoji": "🐴", "type": "what"}, {"text": "унамаар байна", "emoji": "🏇", "type": "verb"}]}, {"emoji": "❤️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "нохойд", "emoji": "🐶", "type": "what"}, {"text": "маш дуртай", "emoji": "❤️", "type": "verb"}]}, {"emoji": "🐟", "parts": [{"text": "Загас", "emoji": "🐟", "type": "who"}, {"text": "усанд", "emoji": "💧", "type": "what"}, {"text": "сэлж байна", "emoji": "🏊", "type": "verb"}]}, {"emoji": "🐄", "parts": [{"text": "Үхэр", "emoji": "🐄", "type": "who"}, {"text": "сүү", "emoji": "🥛", "type": "what"}, {"text": "өгдөг", "emoji": "🥛", "type": "verb"}]}]}, {"id": "lvl8", "title": "Түвшин 8: Цаг агаар", "desc": "Өнөөдөр ямар байна?", "emoji": "⛅", "color": "from-sky-400 to-blue-500", "sentences": [{"emoji": "☀️", "parts": [{"text": "Өнөөдөр", "emoji": "☀️", "type": "who"}, {"text": "нартай байна", "emoji": "☀️", "type": "verb"}]}, {"emoji": "🌧️", "parts": [{"text": "Өнөөдөр", "emoji": "🌧️", "type": "who"}, {"text": "бороотой байна", "emoji": "🌧️", "type": "verb"}]}, {"emoji": "❄️", "parts": [{"text": "Өнөөдөр", "emoji": "❄️", "type": "who"}, {"text": "цастай байна", "emoji": "❄️", "type": "verb"}]}, {"emoji": "💨", "parts": [{"text": "Өнөөдөр", "emoji": "💨", "type": "who"}, {"text": "салхитай байна", "emoji": "💨", "type": "verb"}]}, {"emoji": "🥶", "parts": [{"text": "Өнөөдөр", "emoji": "🥶", "type": "who"}, {"text": "хүйтэн байна", "emoji": "🥶", "type": "verb"}]}, {"emoji": "🥵", "parts": [{"text": "Өнөөдөр", "emoji": "🥵", "type": "who"}, {"text": "халуун байна", "emoji": "🥵", "type": "verb"}]}, {"emoji": "🧥", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "пальто", "emoji": "🧥", "type": "what"}, {"text": "өмсөх хэрэгтэй", "emoji": "🧥", "type": "verb"}]}, {"emoji": "☂️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "шүхэр", "emoji": "☂️", "type": "what"}, {"text": "авмаар байна", "emoji": "☂️", "type": "verb"}]}, {"emoji": "⛄", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "цасаар", "emoji": "⛄", "type": "what"}, {"text": "тоглоё", "emoji": "🎲", "type": "verb"}]}, {"emoji": "🚪", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "гадаа", "emoji": "🌳", "type": "what"}, {"text": "гарахыг хүсэж байна", "emoji": "🚶", "type": "verb"}]}]}, {"id": "lvl9", "title": "Түвшин 9: Дэлгүүр", "desc": "Юм авах, асуух", "emoji": "🛒", "color": "from-yellow-400 to-amber-500", "sentences": [{"emoji": "🍞", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "талх", "emoji": "🍞", "type": "what"}, {"text": "авмаар байна", "emoji": "🛍️", "type": "verb"}]}, {"emoji": "🍎", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "алим", "emoji": "🍎", "type": "what"}, {"text": "авмаар байна", "emoji": "🛍️", "type": "verb"}]}, {"emoji": "🌾", "parts": [{"text": "Ээж", "emoji": "👩", "type": "who"}, {"text": "гурил", "emoji": "🌾", "type": "what"}, {"text": "худалдаж авсан", "emoji": "🛍️", "type": "verb"}]}, {"emoji": "🥩", "parts": [{"text": "Аав", "emoji": "👨", "type": "who"}, {"text": "мах", "emoji": "🥩", "type": "what"}, {"text": "худалдаж авсан", "emoji": "🛍️", "type": "verb"}]}, {"emoji": "💰", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "үнэ", "emoji": "💰", "type": "what"}, {"text": "асуумаар байна", "emoji": "❓", "type": "verb"}]}, {"emoji": "🍳", "parts": [{"text": "Бид", "emoji": "👫", "type": "who"}, {"text": "хоол", "emoji": "🍲", "type": "what"}, {"text": "хийе", "emoji": "🍳", "type": "verb"}]}, {"emoji": "🛍️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "уут", "emoji": "🛍️", "type": "what"}, {"text": "авмаар байна", "emoji": "🛍️", "type": "verb"}]}, {"emoji": "🍬", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "чихэр", "emoji": "🍬", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"emoji": "🧃", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "жүүс", "emoji": "🧃", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "🍇", "parts": [{"text": "Эгч", "emoji": "👧", "type": "who"}, {"text": "жимс", "emoji": "🍇", "type": "what"}, {"text": "авч байна", "emoji": "🛍️", "type": "verb"}]}]}, {"id": "lvl10", "title": "Түвшин 10: Тусламж гуйх", "desc": "Хэрэгтэй үед тусламж гуйя", "emoji": "🆘", "color": "from-red-400 to-rose-500", "sentences": [{"emoji": "🆘", "parts": [{"text": "Надад", "emoji": "🙋", "type": "who"}, {"text": "тусламж", "emoji": "🆘", "type": "what"}, {"text": "хэрэгтэй байна", "emoji": "⭐", "type": "verb"}]}, {"emoji": "❓", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ойлгосонгүй", "emoji": "❓", "type": "verb"}]}, {"emoji": "👂", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "дахин", "emoji": "🔁", "type": "what"}, {"text": "сонсмоор байна", "emoji": "👂", "type": "verb"}]}, {"emoji": "🐢", "parts": [{"text": "Удаан", "emoji": "🐢", "type": "what"}, {"text": "ярьж өгөөрэй", "emoji": "🗣️", "type": "verb"}]}, {"emoji": "🙋", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "багшаас", "emoji": "🧑‍🏫", "type": "what"}, {"text": "асуумаар байна", "emoji": "🙋", "type": "verb"}]}, {"emoji": "👩", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ээжээс", "emoji": "👩", "type": "what"}, {"text": "тусламж хүсэж байна", "emoji": "🤝", "type": "verb"}]}, {"emoji": "🧑‍⚕️", "parts": [{"text": "Эмч", "emoji": "🧑‍⚕️", "type": "what"}, {"text": "дуудаач", "emoji": "📞", "type": "verb"}]}, {"emoji": "💧", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ус", "emoji": "💧", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}, {"emoji": "🏠", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "гэртээ", "emoji": "🏠", "type": "what"}, {"text": "харимаар байна", "emoji": "🚶", "type": "verb"}]}, {"emoji": "🛋️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "амрахыг", "emoji": "🛋️", "type": "what"}, {"text": "хүсэж байна", "emoji": "😌", "type": "verb"}]}]}];
+        const QA = {"lvl2": [{"q": "Чи юу уумаар байна?", "emoji": "🥤", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ус", "emoji": "💧", "type": "what"}, {"text": "уумаар байна", "emoji": "🥤", "type": "verb"}]}, {"q": "Чи юу идмээр байна?", "emoji": "🍽️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "хоол", "emoji": "🍲", "type": "what"}, {"text": "идмээр байна", "emoji": "🍽️", "type": "verb"}]}, {"q": "Чи юу хиймээр байна?", "emoji": "🎮", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "тоглоом", "emoji": "🎮", "type": "what"}, {"text": "тогломоор байна", "emoji": "😄", "type": "verb"}]}], "lvl3": [{"q": "Ээж юу хийж байна?", "emoji": "🍳", "parts": [{"text": "Ээж", "emoji": "👩", "type": "who"}, {"text": "хоол", "emoji": "🍲", "type": "what"}, {"text": "хийж байна", "emoji": "🍳", "type": "verb"}]}, {"q": "Эгч юу хийж байна?", "emoji": "📖", "parts": [{"text": "Эгч", "emoji": "👧", "type": "who"}, {"text": "ном", "emoji": "📘", "type": "what"}, {"text": "уншиж байна", "emoji": "📖", "type": "verb"}]}, {"q": "Чи хэнд хайртай вэ?", "emoji": "❤️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "ээжид", "emoji": "👩", "type": "what"}, {"text": "хайртай", "emoji": "❤️", "type": "verb"}]}], "lvl4": [{"q": "Чи хаашаа явж байна?", "emoji": "🏫", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "сургууль руу", "emoji": "🏫", "type": "what"}, {"text": "явж байна", "emoji": "🚶", "type": "verb"}]}, {"q": "Чи юу хийж байна?", "emoji": "✏️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "дэвтэр дээрээ", "emoji": "📓", "type": "what"}, {"text": "бичиж байна", "emoji": "✏️", "type": "verb"}]}, {"q": "Найз юу хийж байна?", "emoji": "🎨", "parts": [{"text": "Найз", "emoji": "🧒", "type": "who"}, {"text": "зураг", "emoji": "🎨", "type": "what"}, {"text": "зурж байна", "emoji": "🖍️", "type": "verb"}]}], "lvl5": [{"q": "Чи өнөөдөр ямар байна?", "emoji": "😊", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "баяртай байна", "emoji": "😄", "type": "verb"}]}, {"q": "Чамд юу болсон бэ?", "emoji": "🤕", "parts": [{"text": "Миний", "emoji": "🙋", "type": "who"}, {"text": "толгой", "emoji": "🤕", "type": "what"}, {"text": "өвдөж байна", "emoji": "🤕", "type": "verb"}]}, {"q": "Чамд юу хэрэгтэй вэ?", "emoji": "🆘", "parts": [{"text": "Надад", "emoji": "🙋", "type": "who"}, {"text": "тусламж", "emoji": "🆘", "type": "what"}, {"text": "хэрэгтэй байна", "emoji": "⭐", "type": "verb"}]}], "lvl6": [{"q": "Чи хаашаа явмаар байна?", "emoji": "🛒", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "дэлгүүр", "emoji": "🛒", "type": "what"}, {"text": "явмаар байна", "emoji": "🚶", "type": "verb"}]}, {"q": "Чи маргааш хаашаа явах вэ?", "emoji": "🌙", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "маргааш", "emoji": "🌙", "type": "what"}, {"text": "сургуульд явна", "emoji": "🏫", "type": "verb"}]}, {"q": "Чи хэнтэй тоглох вэ?", "emoji": "🧒", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "найзтайгаа", "emoji": "🧒", "type": "what"}, {"text": "тоглоно", "emoji": "🎮", "type": "verb"}]}], "lvl7": [{"q": "Чи ямар амьтанд дуртай вэ?", "emoji": "🐶", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "нохойд", "emoji": "🐶", "type": "what"}, {"text": "маш дуртай", "emoji": "❤️", "type": "verb"}]}, {"q": "Муур юу ууж байна вэ?", "emoji": "🐱", "parts": [{"text": "Муур", "emoji": "🐱", "type": "who"}, {"text": "сүү", "emoji": "🥛", "type": "what"}, {"text": "ууж байна", "emoji": "🥤", "type": "verb"}]}], "lvl8": [{"q": "Өнөөдөр цаг агаар ямар байна?", "emoji": "⛅", "parts": [{"text": "Өнөөдөр", "emoji": "☀️", "type": "who"}, {"text": "нартай байна", "emoji": "☀️", "type": "verb"}]}, {"q": "Чи юу авмаар байна?", "emoji": "☂️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "шүхэр", "emoji": "☂️", "type": "what"}, {"text": "авмаар байна", "emoji": "☂️", "type": "verb"}]}], "lvl9": [{"q": "Чи юу авмаар байна?", "emoji": "🛒", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "талх", "emoji": "🍞", "type": "what"}, {"text": "авмаар байна", "emoji": "🛍️", "type": "verb"}]}, {"q": "Ээж юу худалдаж авсан бэ?", "emoji": "🛍️", "parts": [{"text": "Ээж", "emoji": "👩", "type": "who"}, {"text": "гурил", "emoji": "🌾", "type": "what"}, {"text": "худалдаж авсан", "emoji": "🛍️", "type": "verb"}]}], "lvl10": [{"q": "Чамд юу хэрэгтэй вэ?", "emoji": "🆘", "parts": [{"text": "Надад", "emoji": "🙋", "type": "who"}, {"text": "тусламж", "emoji": "🆘", "type": "what"}, {"text": "хэрэгтэй байна", "emoji": "⭐", "type": "verb"}]}, {"q": "Чи юу хиймээр байна?", "emoji": "🛋️", "parts": [{"text": "Би", "emoji": "🙋", "type": "who"}, {"text": "амрахыг", "emoji": "🛋️", "type": "what"}, {"text": "хүсэж байна", "emoji": "😌", "type": "verb"}]}]};
+
+        /* =========================================================
+           2. STATE & PERSISTENCE
+           ========================================================= */
+        let state = {
+            stars: 0,
+            streak: 0,
+            lastCompletedDate: null,
+            completedLevels: {},
+            helperPin: '8353',
+            currentTab: 'practice',
+            activeLevelId: null,
+            activeExerciseIndex: 0,
+            selectedWords: [],
+            bankWords: [],
+            talkSentence: [],
+            slowSpeech: true,
+            updatedAt: 0,
+            freezesUsed: 0
+        };
+
+        // Cloud sync callback hook (populated by Firebase module if available)
+        window.__cloudSaveHook = null;
+
+        function getTodayStr() {
+            const d = new Date();
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        // He may miss up to this many days per streak run (30 days) without losing the streak.
+        // Missing more than that restarts the streak at day 1. Set to 0 for fully strict.
+        const MAX_FREEZES = 3;
+
+        function daysBetween(a, b) {
+            const [y1, m1, d1] = String(a).split('-').map(Number);
+            const [y2, m2, d2] = String(b).split('-').map(Number);
+            return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+        }
+
+        function shiftDateStr(offsetDays) {
+            const d = new Date();
+            d.setDate(d.getDate() + offsetDays);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function missedDays() {
+            if (!state.lastCompletedDate) return 0;
+            const gap = daysBetween(state.lastCompletedDate, getTodayStr());
+            return Number.isFinite(gap) ? Math.max(0, gap - 1) : 0;
+        }
+
+        function freezesLeft() {
+            return Math.max(0, MAX_FREEZES - (state.freezesUsed || 0));
+        }
+
+        // Streak as it stands today: 0 if he missed more days than he has freezes left
+        function effectiveStreak() {
+            const s = state.streak || 0;
+            if (!s) return s;
+            return missedDays() > freezesLeft() ? 0 : s;
+        }
+
+        // Sync code: the same code on every device = the same saved progress
+        const SYNC_CODE_KEY = 'mn_sentence_builder_sync_code';
+        function normalizeCode(v) {
+            return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        }
+        function generateSyncCode() {
+            const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            const bytes = new Uint8Array(10);
+            crypto.getRandomValues(bytes);
+            return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+        }
+        function getSyncCode() {
+            let code = '';
+            try { code = normalizeCode(localStorage.getItem(SYNC_CODE_KEY)); } catch (e) {}
+            if (code.length < 8) {
+                code = generateSyncCode();
+                try { localStorage.setItem(SYNC_CODE_KEY, code); } catch (e) {}
+            }
+            return code;
+        }
+        function formatSyncCode(code) {
+            return code.length > 5 ? `${code.slice(0, 5)}-${code.slice(5)}` : code;
+        }
+        window.__getSyncCode = getSyncCode;
+
+        function updateHeaderStats() {
+            const streakEl = document.getElementById('stat-streak');
+            const starsEl = document.getElementById('stat-stars');
+            const streak = effectiveStreak();
+            if (streakEl) streakEl.textContent = String(streak);
+            if (starsEl) starsEl.textContent = String(state.stars || 0);
+
+            const progressText = document.getElementById('roblox-progress-text');
+            const progressBar = document.getElementById('roblox-progress-bar');
+            const pct = Math.min(100, Math.round((streak / 30) * 100));
+            if (progressText) progressText.textContent = `${streak} / 30 өдөр`;
+            if (progressBar) progressBar.style.width = `${pct}%`;
+            const freezeEl = document.getElementById('roblox-freeze-text');
+            if (freezeEl) freezeEl.textContent = `🧊 Алгасах боломж: ${freezesLeft()} / ${MAX_FREEZES}`;
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const saved = JSON.parse(raw);
+                    state.stars = saved.stars || 0;
+                    state.completedLevels = saved.completedLevels || {};
+                    state.streak = Math.min(30, Math.max(0, typeof saved.streak === 'number' ? saved.streak : 0));
+                    state.lastCompletedDate = saved.lastCompletedDate || null;
+                    state.updatedAt = typeof saved.updatedAt === 'number' ? saved.updatedAt : 0;
+                    state.freezesUsed = typeof saved.freezesUsed === 'number' ? saved.freezesUsed : 0;
+                    if (typeof saved.hearts === 'number') state.hearts = saved.hearts;
+                    if (typeof saved.heartsUpdatedAt === 'number') state.heartsUpdatedAt = saved.heartsUpdatedAt;
+                    state.dailyDate = saved.dailyDate || null;
+                    state.dailyCount = saved.dailyCount || 0;
+                    state.lessonsDone = saved.lessonsDone || {};
+                    state.missed = saved.missed || {};
+                    if (saved.helperPin) state.helperPin = String(saved.helperPin);
+                }
+            } catch (e) {
+                console.warn('Could not load saved state:', e);
+            }
+            updateHeaderStats();
+        }
+
+        function saveState() {
+            state.updatedAt = Date.now();
+            const payload = window.__getCurrentStatePayload();
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            } catch (e) {
+                console.warn('Could not save state:', e);
+            }
+            if (typeof window.__cloudSaveHook === 'function') {
+                window.__cloudSaveHook(payload);
+            }
+            updateHeaderStats();
+        }
+
+        // Merge cloud data into local state. The newer copy (by updatedAt) wins.
+        // Returns true if the cloud copy was applied.
+        window.__applyCloudState = function (cloudData) {
+            if (!cloudData || typeof cloudData !== 'object') return false;
+            const cloudTime = typeof cloudData.updatedAt === 'number' ? cloudData.updatedAt : 0;
+            if (cloudTime <= (state.updatedAt || 0)) return false;
+
+            state.stars = typeof cloudData.stars === 'number' ? cloudData.stars : state.stars;
+            state.streak = typeof cloudData.streak === 'number' ? Math.min(30, Math.max(0, cloudData.streak)) : state.streak;
+            state.lastCompletedDate = cloudData.lastCompletedDate ?? state.lastCompletedDate;
+            state.completedLevels = cloudData.completedLevels || state.completedLevels;
+            if (cloudData.helperPin) state.helperPin = String(cloudData.helperPin);
+            state.freezesUsed = typeof cloudData.freezesUsed === 'number' ? cloudData.freezesUsed : 0;
+            if (typeof cloudData.hearts === 'number') state.hearts = cloudData.hearts;
+            if (typeof cloudData.heartsUpdatedAt === 'number') state.heartsUpdatedAt = cloudData.heartsUpdatedAt;
+            state.dailyDate = cloudData.dailyDate || state.dailyDate;
+            state.dailyCount = typeof cloudData.dailyCount === 'number' ? cloudData.dailyCount : state.dailyCount;
+            state.lessonsDone = cloudData.lessonsDone || state.lessonsDone;
+            state.missed = cloudData.missed || state.missed;
+            state.updatedAt = cloudTime;
+
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(window.__getCurrentStatePayload()));
+            } catch (e) {
+                console.warn('Could not save cloud state locally:', e);
+            }
+            updateHeaderStats();
+            if (typeof renderLevels === 'function') renderLevels();
+            return true;
+        };
+
+        window.__getCurrentStatePayload = function () {
+            return {
+                stars: state.stars,
+                streak: state.streak,
+                lastCompletedDate: state.lastCompletedDate,
+                completedLevels: state.completedLevels,
+                helperPin: state.helperPin,
+                freezesUsed: state.freezesUsed || 0,
+                hearts: state.hearts,
+                heartsUpdatedAt: state.heartsUpdatedAt,
+                dailyDate: state.dailyDate,
+                dailyCount: state.dailyCount,
+                lessonsDone: state.lessonsDone,
+                missed: state.missed,
+                updatedAt: state.updatedAt || 0
+            };
+        };
+
+        function incrementDailyStreakIfNeeded() {
+            const today = getTodayStr();
+            if (state.lastCompletedDate === today) return;
+            // Device clock is earlier than the last saved day: don't touch the streak
+            if (state.lastCompletedDate && daysBetween(state.lastCompletedDate, today) < 1) return;
+
+            const missed = missedDays();
+            let note = '';
+            if (!state.streak || missed > freezesLeft()) {
+                // Too many missed days: streak restarts
+                state.streak = 1;
+                state.freezesUsed = 0;
+                if (missed > 0) note = ' (цуваа шинээр эхэллээ)';
+            } else {
+                state.streak = Math.min(30, state.streak + 1);
+                if (missed > 0) {
+                    state.freezesUsed = (state.freezesUsed || 0) + missed;
+                    note = ` 🧊 ${missed} өдөр алгассан — боломж ашиглалаа`;
+                }
+            }
+            state.lastCompletedDate = today;
+            saveState();
+            if (state.streak === 30) {
+                setTimeout(showRobloxCelebration, 500);
+            } else {
+                showToast(`🔥 Өдрийн цуваа +1! (${state.streak} / 30 өдөр)${note}`);
+            }
+        }
+
+        /* =========================================================
+           3. HELPERS: Tile Styling, Audio, Speech, Confetti, Toast
+           ========================================================= */
+        function getTileClasses(type) {
+            if (type === 'who') {
+                return 'bg-blue-50 border-blue-300 text-blue-800 shadow-[0_3px_0_0_#93C5FD]';
+            }
+            if (type === 'what') {
+                return 'bg-amber-50 border-amber-300 text-amber-800 shadow-[0_3px_0_0_#FCD34D]';
+            }
+            return 'bg-emerald-50 border-emerald-300 text-emerald-800 shadow-[0_3px_0_0_#6EE7B7]';
+        }
+
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            if (!el) return;
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+        }
+
+        let sharedSynth = null;
+        function getSynth() {
+            if (!sharedSynth) {
+                sharedSynth = new Tone.PolySynth(Tone.Synth).toDestination();
+                sharedSynth.volume.value = -8;
+            }
+            return sharedSynth;
+        }
+
+        function playToneEffect(kind) {
+            try {
+                if (typeof Tone === 'undefined') return;
+                if (Tone.context.state !== 'running') {
+                    Tone.start().catch(() => {});
+                }
+                const synth = getSynth();
+                if (kind === 'tap') {
+                    synth.triggerAttackRelease('C5', '0.06');
+                } else if (kind === 'correct') {
+                    synth.triggerAttackRelease('E5', '0.1', Tone.now());
+                    synth.triggerAttackRelease('G5', '0.15', Tone.now() + 0.1);
+                    synth.triggerAttackRelease('C6', '0.25', Tone.now() + 0.22);
+                } else if (kind === 'wrong') {
+                    synth.triggerAttackRelease('E3', '0.15');
+                }
+            } catch (e) {
+                // Ignore audio errors silently
+            }
+        }
+
+        let noMnVoiceWarned = false;
+        function pickMongolianVoice() {
+            try {
+                return window.speechSynthesis.getVoices().find((v) => /^mn/i.test(v.lang)) || null;
+            } catch (e) {
+                return null;
+            }
+        }
+        if ('speechSynthesis' in window) {
+            window.speechSynthesis.getVoices();
+            window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
+        }
+
+        function speakText(text, rate = 0.8) {
+            try {
+                if (!('speechSynthesis' in window)) return;
+                window.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(text);
+                utter.lang = 'mn-MN';
+                utter.rate = rate;
+                const voice = pickMongolianVoice();
+                if (voice) {
+                    utter.voice = voice;
+                } else if (!noMnVoiceWarned) {
+                    noMnVoiceWarned = true;
+                    showToast('🔇 Энэ төхөөрөмж дээр монгол хоолой олдсонгүй');
+                }
+                window.speechSynthesis.speak(utter);
+            } catch (e) {
+                // Ignore speech synthesis errors
+            }
+        }
+
+        function launchConfetti() {
+            const colors = ['#6366F1', '#10B981', '#F59E0B', '#EC4899', '#3B82F6'];
+            for (let i = 0; i < 36; i++) {
+                const div = document.createElement('div');
+                div.className = 'confetti-piece';
+                div.style.left = `${Math.random() * 100}vw`;
+                div.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                div.style.animationDelay = `${Math.random() * 0.6}s`;
+                document.body.appendChild(div);
+                setTimeout(() => div.remove(), 3200);
+            }
+        }
+
+        function showRobloxCelebration() {
+            launchConfetti();
+            playToneEffect('correct');
+            const modal = document.getElementById('modal-roblox-celebration');
+            if (modal) modal.classList.remove('hidden');
+        }
+
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        /* =========================================================
+           4. PRACTICE MODE LOGIC
+           ========================================================= */
+        function renderLevels() {
+            const grid = document.getElementById('level-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            grid.className = 'flex flex-col gap-3';
+            const rc = reviewCount();
+            const rev = document.createElement('button');
+            rev.className = 'tile-btn text-left rounded-3xl p-4 border-2 flex items-center gap-3.5 w-full ' + (rc > 0
+                ? 'bg-rose-50 border-rose-300 shadow-[0_4px_0_0_#FDA4AF]' : 'bg-slate-50 border-slate-200 opacity-70');
+            rev.innerHTML = `
+                <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-400 to-orange-400 flex items-center justify-center text-3xl text-white shadow-sm shrink-0">🔁</div>
+                <div class="flex-1 min-w-0">
+                    <h3 class="text-sm font-black text-slate-800">Давтлага</h3>
+                    <p class="text-xs font-bold text-slate-400">${rc > 0 ? `Алдсан ${rc} өгүүлбэрээ дахин хийе` : 'Одоохондоо давтах зүйл алга'}</p>
+                </div>
+                <div class="text-xl">${rc > 0 ? '▶️' : '✅'}</div>`;
+            rev.addEventListener('click', () => { if (rc > 0) startReview(); else showToast('✅ Давтах зүйл алга. Гайхалтай!'); });
+            grid.appendChild(rev);
+            BANK.forEach((lvl, i) => {
+                const unlocked = isLevelUnlocked(i);
+                const total = lessonsPerLevel(lvl);
+                const done = levelProgress(lvl);
+                const card = document.createElement('button');
+                card.className = 'tile-btn text-left rounded-3xl p-4 border-2 flex items-center gap-3.5 w-full ' + (unlocked
+                    ? 'bg-white border-slate-200 shadow-[0_4px_0_0_#E2E8F0] hover:border-indigo-300'
+                    : 'bg-slate-100 border-slate-200 opacity-70');
+                const pips = Array.from({ length: total }, (_, k) => `<span class="inline-block w-5 h-2 rounded-full ${k < done ? 'bg-emerald-500' : 'bg-slate-200'}"></span>`).join('');
+                card.innerHTML = `
+                    <div class="w-14 h-14 rounded-2xl bg-gradient-to-br ${unlocked ? lvl.color : 'from-slate-300 to-slate-400'} flex items-center justify-center text-3xl text-white shadow-sm shrink-0">
+                        ${unlocked ? lvl.emoji : '🔒'}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <h3 class="text-sm font-black text-slate-800">${lvl.title}</h3>
+                        <p class="text-xs font-bold text-slate-400">${unlocked ? lvl.desc : 'Өмнөх түвшнийг дуусгаарай'}</p>
+                        <div class="flex items-center gap-1 mt-1.5">${pips}</div>
+                    </div>
+                    <div class="text-xl">${done >= total ? '✅' : (unlocked ? '▶️' : '')}</div>`;
+                card.addEventListener('click', () => {
+                    if (!unlocked) { showToast('🔒 Эхлээд өмнөх түвшнийг дуусгаарай'); return; }
+                    startLesson(i);
+                });
+                grid.appendChild(card);
+            });
+            updateHeartsUI();
+        }
+
+        function renderAnswerZone() {
+            const zone = document.getElementById('answer-zone');
+            zone.innerHTML = '';
+
+            if (state.selectedWords.length === 0) {
+                zone.innerHTML = '<span class="text-xs font-bold text-slate-400">Доорх үгэн блокууд дээр дарж энд байрлуулна уу</span>';
+                document.getElementById('btn-check-answer').disabled = true;
+                return;
+            }
+
+            document.getElementById('btn-check-answer').disabled = false;
+            state.selectedWords.forEach((word, index) => {
+                const btn = document.createElement('button');
+                btn.className = `tile-btn px-3.5 py-2.5 rounded-2xl border-2 font-black text-base flex items-center gap-1.5 animate-pop ${getTileClasses(word.type)}`;
+                btn.innerHTML = `<span>${word.emoji}</span><span>${word.text}</span>`;
+                btn.addEventListener('click', () => {
+                    playToneEffect('tap');
+                    state.selectedWords.splice(index, 1);
+                    renderAnswerZone();
+                    renderWordBank();
+                });
+                zone.appendChild(btn);
+            });
+        }
+
+        function renderWordBank() {
+            const bankEl = document.getElementById('word-bank');
+            bankEl.innerHTML = '';
+
+            state.bankWords.forEach((word) => {
+                const isUsed = state.selectedWords.some((s) => s.bankId === word.bankId);
+                const btn = document.createElement('button');
+                btn.disabled = isUsed;
+                btn.className = isUsed
+                    ? 'px-3.5 py-2.5 rounded-2xl border-2 border-slate-200 bg-slate-100 text-slate-300 font-black text-base flex items-center gap-1.5 cursor-not-allowed'
+                    : `tile-btn px-3.5 py-2.5 rounded-2xl border-2 font-black text-base flex items-center gap-1.5 ${getTileClasses(word.type)}`;
+                btn.innerHTML = `<span>${word.emoji}</span><span>${word.text}</span>`;
+                btn.addEventListener('click', () => {
+                    playToneEffect('tap');
+                    speakText(word.text, state.slowSpeech ? 0.75 : 1.0);
+                    state.selectedWords.push(word);
+                    renderAnswerZone();
+                    renderWordBank();
+                });
+                bankEl.appendChild(btn);
+            });
+        }
+
+        function checkAnswer() { checkLessonAnswer(); }
+        function nextExercise() { nextLessonItem(); }
+
+
+/* =========================================================
+   DUOLINGO-STYLE LESSON ENGINE (lives, path, daily goal, mixed exercises)
+   ========================================================= */
+const MAX_HEARTS = 5;
+const HEART_REFILL_MS = 20 * 60 * 1000;   // 1 heart back every 20 minutes
+const DAILY_GOAL = 10;                    // correct answers per day
+const LESSON_SIZE = 8;                    // questions per lesson
+
+state.hearts = MAX_HEARTS;
+state.heartsUpdatedAt = Date.now();
+state.dailyDate = null;
+state.dailyCount = 0;
+state.lessonsDone = {};     // { lvlId: number of lessons finished }
+state.missed = {};          // { sentenceText: wrongCount } for review mode
+state.lesson = null;        // active lesson runtime
+
+function refillHearts() {
+    if (state.hearts >= MAX_HEARTS) { state.heartsUpdatedAt = Date.now(); return; }
+    const gained = Math.floor((Date.now() - state.heartsUpdatedAt) / HEART_REFILL_MS);
+    if (gained > 0) {
+        state.hearts = Math.min(MAX_HEARTS, state.hearts + gained);
+        state.heartsUpdatedAt = state.hearts >= MAX_HEARTS ? Date.now() : state.heartsUpdatedAt + gained * HEART_REFILL_MS;
+    }
+}
+function rollDaily() {
+    const t = getTodayStr();
+    if (state.dailyDate !== t) { state.dailyDate = t; state.dailyCount = 0; }
+}
+function lessonsPerLevel(lvl) { return Math.ceil(lvl.sentences.length / 4); }
+function isLevelUnlocked(i) {
+    if (i === 0) return true;
+    const prev = BANK[i - 1];
+    return (state.lessonsDone[prev.id] || 0) >= lessonsPerLevel(prev);
+}
+function levelProgress(lvl) { return Math.min(state.lessonsDone[lvl.id] || 0, lessonsPerLevel(lvl)); }
+
+function uniqueBy(arr, key) {
+    const seen = new Set();
+    return arr.filter(x => { const k = key(x); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/* ---- Build the list of exercises for one lesson ---- */
+function buildLesson(levelIdx) {
+    const lvl = BANK[levelIdx];
+    const done = state.lessonsDone[lvl.id] || 0;
+    const pool = shuffleArray(lvl.sentences);
+    // earlier levels' vocabulary supplies distractors
+    const vocabPool = uniqueBy(BANK.slice(0, levelIdx + 1).flatMap(l => l.sentences.flatMap(s => s.parts)), p => p.text);
+    const picks = [];
+    while (picks.length < LESSON_SIZE) picks.push(...shuffleArray(pool));
+    const chosen = picks.slice(0, LESSON_SIZE);
+    const qas = shuffleArray(QA[lvl.id] || []);
+    const items = chosen.map((s, i) => {
+        const types = ['build', 'build', 'fill', 'picture'];
+        let type = types[i % types.length];
+        if (type === 'fill' && s.parts.length < 2) type = 'build';
+        return { kind: type, sentence: s };
+    });
+    // sprinkle in question/answer rounds
+    qas.slice(0, 2).forEach((qa, k) => items.splice(3 + k * 3, 0, { kind: 'qa', qa }));
+    return { levelIdx, items: items.slice(0, LESSON_SIZE + 2), vocabPool, index: 0, mistakes: 0, correct: 0 };
+}
+
+/* ---- Make a word bank (target + distractors) ---- */
+function makeBank(parts, vocabPool, extra) {
+    const targetTexts = new Set(parts.map(p => p.text));
+    const sameTypes = vocabPool.filter(p => !targetTexts.has(p.text));
+    const distractors = shuffleArray(sameTypes).slice(0, extra);
+    return shuffleArray([...parts, ...distractors].map((w, i) => ({ ...w, bankId: `${i}-${w.text}` })));
+}
+
+
+/* ---- Review mode: bring back what he got wrong ---- */
+function sentenceKey(item) {
+    if (!item) return null;
+    if (item.kind === 'qa') return 'qa|' + item.qa.q;
+    return item.sentence ? item.sentence.parts.map(p => p.text).join(' ') : null;
+}
+function findSentenceByKey(key) {
+    if (key.startsWith('qa|')) {
+        const q = key.slice(3);
+        for (let i = 0; i < BANK.length; i++) {
+            const hit = (QA[BANK[i].id] || []).find(x => x.q === q);
+            if (hit) return { levelIdx: i, item: { kind: 'qa', qa: hit } };
+        }
+        return null;
+    }
+    for (let i = 0; i < BANK.length; i++) {
+        const hit = BANK[i].sentences.find(s => s.parts.map(p => p.text).join(' ') === key);
+        if (hit) return { levelIdx: i, item: { kind: ['build', 'picture', 'fill'][Math.floor(Math.random() * 3)], sentence: hit } };
+    }
+    return null;
+}
+function reviewCount() {
+    const keys = Object.keys(state.missed || {});
+    keys.forEach(k => { if (!findSentenceByKey(k)) delete state.missed[k]; });
+    return Object.keys(state.missed || {}).length;
+}
+function startReview() {
+    refillHearts();
+    if (state.hearts <= 0) { showOutOfHearts(); return; }
+    const keys = shuffleArray(Object.keys(state.missed || {})).slice(0, LESSON_SIZE);
+    const found = keys.map(findSentenceByKey).filter(Boolean);
+    if (!found.length) { showToast('✅ Давтах зүйл алга. Гайхалтай!'); return; }
+    const maxIdx = Math.max(...found.map(f => f.levelIdx));
+    const vocabPool = uniqueBy(BANK.slice(0, maxIdx + 1).flatMap(l => l.sentences.flatMap(s => s.parts)), p => p.text);
+    state.lesson = { levelIdx: maxIdx, items: found.map(f => f.item), vocabPool, index: 0, mistakes: 0, correct: 0, review: true };
+    document.getElementById('level-grid').classList.add('hidden');
+    document.getElementById('exercise-arena').classList.remove('hidden');
+    document.getElementById('lesson-summary').classList.add('hidden');
+    document.getElementById('lesson-body').classList.remove('hidden');
+    loadLessonItem();
+}
+
+/* ---- Lesson runtime ---- */
+function startLesson(levelIdx) {
+    refillHearts();
+    if (state.hearts <= 0) { showOutOfHearts(); return; }
+    state.lesson = buildLesson(levelIdx);
+    document.getElementById('level-grid').classList.add('hidden');
+    document.getElementById('exercise-arena').classList.remove('hidden');
+    document.getElementById('lesson-summary').classList.add('hidden');
+    document.getElementById('lesson-body').classList.remove('hidden');
+    loadLessonItem();
+}
+
+function updateHeartsUI() {
+    refillHearts();
+    const hb = document.getElementById('stat-hearts');
+    if (hb) hb.textContent = String(state.hearts);
+    rollDaily();
+    const bar = document.getElementById('daily-goal-bar');
+    const txt = document.getElementById('daily-goal-text');
+    if (bar) bar.style.width = Math.min(100, Math.round(state.dailyCount / DAILY_GOAL * 100)) + '%';
+    if (txt) txt.textContent = `${Math.min(state.dailyCount, DAILY_GOAL)} / ${DAILY_GOAL}`;
+}
+
+function loadLessonItem() {
+    const L = state.lesson;
+    if (!L) return;
+    if (L.index >= L.items.length) { finishLesson(); return; }
+    const item = L.items[L.index];
+    const lvl = BANK[L.levelIdx];
+
+    state.selectedWords = [];
+    state.lessonItem = item;
+    document.getElementById('exercise-level-title').textContent = L.review ? '🔁 Давтлага' : `${lvl.title}`;
+    document.getElementById('exercise-progress-bar').style.width = `${(L.index / L.items.length) * 100}%`;
+    document.getElementById('feedback-banner').classList.add('hidden');
+    document.getElementById('btn-check-answer').classList.remove('hidden');
+    document.getElementById('btn-next-exercise').classList.add('hidden');
+    document.getElementById('fill-zone').classList.add('hidden');
+    document.getElementById('answer-wrap').classList.remove('hidden');
+
+    const emojiEl = document.getElementById('exercise-emoji');
+    const hintEl = document.getElementById('exercise-hint');
+    const promptEl = document.getElementById('exercise-prompt-text');
+
+    if (item.kind === 'build') {
+        const s = item.sentence;
+        emojiEl.textContent = s.emoji;
+        hintEl.textContent = 'Энэ өгүүлбэрийг бүтээгээрэй:';
+        promptEl.textContent = s.parts.map(p => p.text).join(' ');
+        state.target = s.parts;
+        state.bankWords = makeBank(s.parts, L.vocabPool, 1);
+        speakText(promptEl.textContent, state.slowSpeech ? 0.72 : 1.0);
+    } else if (item.kind === 'picture') {
+        const s = item.sentence;
+        emojiEl.textContent = s.parts.map(p => p.emoji).join(' ');
+        hintEl.textContent = 'Зургийг хараад өгүүлбэрээ өөрөө бүтээ:';
+        promptEl.textContent = '❓ ❓ ❓';
+        state.target = s.parts;
+        state.bankWords = makeBank(s.parts, L.vocabPool, 2);
+    } else if (item.kind === 'qa') {
+        emojiEl.textContent = item.qa.emoji;
+        hintEl.textContent = 'Асуултад хариулаарай:';
+        promptEl.textContent = item.qa.q;
+        state.target = item.qa.parts;
+        state.bankWords = makeBank(item.qa.parts, L.vocabPool, 2);
+        speakText(item.qa.q, state.slowSpeech ? 0.72 : 1.0);
+    } else if (item.kind === 'fill') {
+        const s = item.sentence;
+        const gap = Math.floor(Math.random() * s.parts.length);
+        state.fillGap = gap;
+        state.target = s.parts;
+        emojiEl.textContent = s.emoji;
+        hintEl.textContent = 'Дутуу үгийг сонгоорой:';
+        promptEl.textContent = s.parts.map((p, i) => i === gap ? '＿＿＿' : p.text).join(' ');
+        state.bankWords = makeBank([s.parts[gap]], L.vocabPool, 3);
+        state.target = [s.parts[gap]];
+        speakText(s.parts.map(p => p.text).join(' '), state.slowSpeech ? 0.72 : 1.0);
+    }
+    renderAnswerZone();
+    renderWordBank();
+    updateHeartsUI();
+}
+
+function checkLessonAnswer() {
+    const L = state.lesson;
+    const item = state.lessonItem;
+    const attempt = state.selectedWords.map(w => w.text).join(' ');
+    const correct = state.target.map(w => w.text).join(' ');
+    const banner = document.getElementById('feedback-banner');
+
+    if (attempt === correct) {
+        playToneEffect('correct');
+        const full = item.kind === 'qa' ? correct : (item.sentence ? item.sentence.parts.map(p => p.text).join(' ') : correct);
+        speakText(full, state.slowSpeech ? 0.78 : 1.0);
+        banner.className = 'rounded-2xl p-3 text-center font-black text-sm bg-emerald-50 border-2 border-emerald-300 text-emerald-700 animate-pop';
+        banner.textContent = '🎉 Маш сайн! Зөв байна!';
+        banner.classList.remove('hidden');
+        L.correct += 1;
+        const key0 = sentenceKey(item);
+        if (key0 && state.missed[key0]) { state.missed[key0] -= 1; if (state.missed[key0] <= 0) delete state.missed[key0]; }
+        state.stars += 1;
+        rollDaily();
+        state.dailyCount += 1;
+        if (state.dailyCount === DAILY_GOAL) { showToast('🎯 Өнөөдрийн зорилго биелэв!'); launchConfetti(); }
+        incrementDailyStreakIfNeeded();
+        saveState();
+        document.getElementById('btn-check-answer').classList.add('hidden');
+        document.getElementById('btn-next-exercise').classList.remove('hidden');
+        updateHeartsUI();
+    } else {
+        playToneEffect('wrong');
+        L.mistakes += 1;
+        const key1 = sentenceKey(item);
+        if (key1) state.missed[key1] = Math.min(5, (state.missed[key1] || 0) + 1);
+        state.hearts = Math.max(0, state.hearts - 1);
+        if (state.hearts === MAX_HEARTS - 1) state.heartsUpdatedAt = Date.now();
+        saveState();
+        updateHeartsUI();
+        banner.className = 'rounded-2xl p-3 text-center font-black text-sm bg-rose-50 border-2 border-rose-300 text-rose-700 animate-shake';
+        banner.textContent = state.hearts > 0 ? `Дахин оролдоорой! 💔 (${state.hearts} зүрх үлдлээ)` : 'Зүрх дууслаа 💔';
+        banner.classList.remove('hidden');
+        if (state.hearts <= 0) setTimeout(showOutOfHearts, 900);
+        // put the wrong answer back
+        state.selectedWords = [];
+        renderAnswerZone();
+        renderWordBank();
+    }
+}
+
+function nextLessonItem() {
+    state.lesson.index += 1;
+    loadLessonItem();
+}
+
+function finishLesson() {
+    const L = state.lesson;
+    const lvl = BANK[L.levelIdx];
+    const before = state.lessonsDone[lvl.id] || 0;
+    if (!L.review && before < lessonsPerLevel(lvl)) {
+        state.lessonsDone[lvl.id] = before + 1;
+        if (state.lessonsDone[lvl.id] >= lessonsPerLevel(lvl)) state.completedLevels[lvl.id] = 3;
+    }
+    saveState();
+    launchConfetti();
+    playToneEffect('correct');
+    document.getElementById('lesson-body').classList.add('hidden');
+    const sum = document.getElementById('lesson-summary');
+    sum.classList.remove('hidden');
+    const total = L.items.length;
+    document.getElementById('summary-text').textContent = `Зөв: ${L.correct} / ${total}   •   Алдаа: ${L.mistakes}`;
+    const unlockedNext = !L.review && L.levelIdx + 1 < BANK.length && isLevelUnlocked(L.levelIdx + 1) && before + 1 === lessonsPerLevel(lvl);
+    document.getElementById('summary-unlock').textContent = unlockedNext ? `🔓 Шинэ түвшин нээгдлээ: ${BANK[L.levelIdx + 1].title}` : '';
+    state.lesson = null;
+}
+
+function showOutOfHearts() {
+    document.getElementById('modal-no-hearts').classList.remove('hidden');
+    const mins = Math.ceil((HEART_REFILL_MS - (Date.now() - state.heartsUpdatedAt)) / 60000);
+    document.getElementById('no-hearts-wait').textContent = `Дараагийн зүрх ойролцоогоор ${Math.max(1, mins)} минутын дараа ирнэ.`;
+}
+
+        /* =========================================================
+           5. TALK (FREE-BUILD) MODE LOGIC
+           ========================================================= */
+        function initTalkMode() {
+            renderTalkCategory('talk-who', VOCAB.who);
+            renderTalkCategory('talk-what', VOCAB.what);
+            renderTalkCategory('talk-verb', VOCAB.verb);
+
+            const presetsEl = document.getElementById('talk-presets');
+            if (presetsEl) {
+                presetsEl.innerHTML = '';
+                TALK_PRESETS.forEach((p) => {
+                    const b = document.createElement('button');
+                    b.className = 'tile-btn px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-black text-slate-700';
+                    b.textContent = p.label;
+                    b.addEventListener('click', () => {
+                        state.talkSentence = [...p.words];
+                        renderTalkSentence();
+                        speakTalkSentence();
+                    });
+                    presetsEl.appendChild(b);
+                });
+            }
+            renderTalkSentence();
+        }
+
+        function renderTalkCategory(containerId, words) {
+            const el = document.getElementById(containerId);
+            if (!el) return;
+            el.innerHTML = '';
+            words.forEach((word) => {
+                const btn = document.createElement('button');
+                btn.className = `tile-btn px-3.5 py-2.5 rounded-2xl border-2 font-black text-sm flex items-center gap-1.5 ${getTileClasses(word.type)}`;
+                btn.innerHTML = `<span>${word.emoji}</span><span>${word.text}</span>`;
+                btn.addEventListener('click', () => {
+                    playToneEffect('tap');
+                    speakText(word.text, state.slowSpeech ? 0.75 : 1.0);
+                    state.talkSentence.push(word);
+                    renderTalkSentence();
+                });
+                el.appendChild(btn);
+            });
+        }
+
+        function renderTalkSentence() {
+            const bar = document.getElementById('talk-sentence-bar');
+            if (!bar) return;
+            bar.innerHTML = '';
+
+            if (state.talkSentence.length === 0) {
+                bar.innerHTML = '<span class="text-xs font-bold text-slate-400">Үгэн дээр дарж өөрийнхөө хэлэх өгүүлбэрийг бүтээгээрэй...</span>';
+                return;
+            }
+
+            state.talkSentence.forEach((word, idx) => {
+                const chip = document.createElement('div');
+                chip.id = `talk-word-${idx}`;
+                chip.className = `px-3.5 py-2 rounded-2xl border-2 font-black text-base flex items-center gap-1.5 transition-transform ${getTileClasses(word.type)}`;
+                chip.innerHTML = `<span>${word.emoji}</span><span>${word.text}</span>`;
+                bar.appendChild(chip);
+            });
+        }
+
+        let highlightTimers = [];
+        function clearHighlightTimers() {
+            highlightTimers.forEach(clearTimeout);
+            highlightTimers = [];
+            document.querySelectorAll('#talk-sentence-bar > div').forEach((el) => el.classList.remove('speaking-highlight'));
+        }
+
+        function speakTalkSentence() {
+            if (state.talkSentence.length === 0) return;
+            clearHighlightTimers();
+            const fullText = state.talkSentence.map((w) => w.text).join(' ');
+            const rate = state.slowSpeech ? 0.72 : 1.0;
+            speakText(fullText, rate);
+
+            // Sequential visual highlighting so the user can follow the rhythm
+            const stepMs = state.slowSpeech ? 750 : 480;
+            state.talkSentence.forEach((_, idx) => {
+                highlightTimers.push(setTimeout(() => {
+                    document.querySelectorAll('#talk-sentence-bar > div').forEach((el) => el.classList.remove('speaking-highlight'));
+                    const current = document.getElementById(`talk-word-${idx}`);
+                    if (current) current.classList.add('speaking-highlight');
+                }, idx * stepMs));
+            });
+            highlightTimers.push(setTimeout(clearHighlightTimers, state.talkSentence.length * stepMs + 250));
+        }
+
+        /* =========================================================
+           6. NAVIGATION & EVENT LISTENERS
+           ========================================================= */
+        document.getElementById('tab-practice').addEventListener('click', () => {
+            state.currentTab = 'practice';
+            document.getElementById('view-practice').classList.remove('hidden');
+            document.getElementById('view-talk').classList.add('hidden');
+            document.getElementById('tab-practice').className = 'flex-1 tile-btn py-2.5 rounded-2xl bg-indigo-50 border-2 border-indigo-500 text-indigo-700 font-black text-sm flex items-center justify-center gap-2';
+            document.getElementById('tab-talk').className = 'flex-1 tile-btn py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-slate-600 font-black text-sm flex items-center justify-center gap-2';
+        });
+
+        document.getElementById('tab-talk').addEventListener('click', () => {
+            state.currentTab = 'talk';
+            document.getElementById('view-talk').classList.remove('hidden');
+            document.getElementById('view-practice').classList.add('hidden');
+            document.getElementById('tab-talk').className = 'flex-1 tile-btn py-2.5 rounded-2xl bg-indigo-50 border-2 border-indigo-500 text-indigo-700 font-black text-sm flex items-center justify-center gap-2';
+            document.getElementById('tab-practice').className = 'flex-1 tile-btn py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 text-slate-600 font-black text-sm flex items-center justify-center gap-2';
+        });
+
+        document.getElementById('btn-back-levels').addEventListener('click', () => {
+            state.lesson = null;
+            document.getElementById('exercise-arena').classList.add('hidden');
+            document.getElementById('level-grid').classList.remove('hidden');
+            renderLevels();
+        });
+        document.getElementById('btn-summary-done').addEventListener('click', () => {
+            document.getElementById('exercise-arena').classList.add('hidden');
+            document.getElementById('level-grid').classList.remove('hidden');
+            renderLevels();
+        });
+        document.getElementById('btn-no-hearts-ok').addEventListener('click', () => {
+            document.getElementById('modal-no-hearts').classList.add('hidden');
+            state.lesson = null;
+            document.getElementById('exercise-arena').classList.add('hidden');
+            document.getElementById('level-grid').classList.remove('hidden');
+            renderLevels();
+        });
+        document.getElementById('btn-listen-prompt').addEventListener('click', () => {
+            const it = state.lessonItem;
+            let text = document.getElementById('exercise-prompt-text').textContent;
+            if (it && it.sentence) text = it.sentence.parts.map(p => p.text).join(' ');
+            speakText(text, state.slowSpeech ? 0.72 : 1.0);
+        });
+        document.getElementById('btn-clear-answer').addEventListener('click', () => {
+            state.selectedWords = [];
+            renderAnswerZone();
+            renderWordBank();
+        });
+        document.getElementById('btn-check-answer').addEventListener('click', checkAnswer);
+        document.getElementById('btn-next-exercise').addEventListener('click', nextExercise);
+
+        // Talk Mode Buttons
+        document.getElementById('btn-toggle-speed').addEventListener('click', (e) => {
+            state.slowSpeech = !state.slowSpeech;
+            e.currentTarget.textContent = state.slowSpeech ? '🐢 Удаан' : '🐇 Хэвийн';
+        });
+        document.getElementById('btn-talk-speak').addEventListener('click', speakTalkSentence);
+        document.getElementById('btn-talk-backspace').addEventListener('click', () => {
+            state.talkSentence.pop();
+            renderTalkSentence();
+        });
+        document.getElementById('btn-talk-clear').addEventListener('click', () => {
+            state.talkSentence = [];
+            renderTalkSentence();
+        });
+
+        // Helper / Parent PIN Prompt & Streak Editor Modals
+        const pinModal = document.getElementById('modal-pin-prompt');
+        const pinCard = document.getElementById('pin-card');
+        const pinInput = document.getElementById('input-pin-code');
+        const pinError = document.getElementById('pin-error-text');
+        const editorModal = document.getElementById('modal-streak-editor');
+        const streakInput = document.getElementById('input-streak-value');
+        const newPinInput = document.getElementById('input-new-pin');
+
+        function openPinPrompt() {
+            pinInput.value = '';
+            pinError.classList.add('hidden');
+            pinModal.classList.remove('hidden');
+            setTimeout(() => pinInput.focus(), 80);
+        }
+
+        function submitPin() {
+            if (pinInput.value.trim() === String(state.helperPin)) {
+                pinModal.classList.add('hidden');
+                streakInput.value = effectiveStreak();
+                newPinInput.value = '';
+                editorModal.classList.remove('hidden');
+                playToneEffect('tap');
+            } else {
+                pinError.classList.remove('hidden');
+                pinCard.classList.remove('animate-shake');
+                void pinCard.offsetWidth;
+                pinCard.classList.add('animate-shake');
+                playToneEffect('wrong');
+                pinInput.value = '';
+                pinInput.focus();
+            }
+        }
+
+        document.getElementById('btn-open-streak-editor').addEventListener('click', openPinPrompt);
+        document.getElementById('btn-close-pin').addEventListener('click', () => pinModal.classList.add('hidden'));
+        document.getElementById('btn-submit-pin').addEventListener('click', submitPin);
+        pinInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') submitPin();
+        });
+
+        document.getElementById('btn-close-editor').addEventListener('click', () => {
+            editorModal.classList.add('hidden');
+        });
+        document.getElementById('btn-streak-minus').addEventListener('click', () => {
+            streakInput.value = Math.max(0, (parseInt(streakInput.value, 10) || 0) - 1);
+        });
+        document.getElementById('btn-streak-plus').addEventListener('click', () => {
+            streakInput.value = Math.min(30, (parseInt(streakInput.value, 10) || 0) + 1);
+        });
+        document.getElementById('btn-streak-reset').addEventListener('click', () => {
+            state.streak = 0;
+            state.freezesUsed = 0;
+            state.lastCompletedDate = null;
+            streakInput.value = 0;
+            saveState();
+            showToast('Цувааг 0 / 30 болгож шинэчиллээ');
+        });
+        document.getElementById('btn-stars-reset').addEventListener('click', () => {
+            state.stars = 0;
+            saveState();
+            showToast('Нийт одыг 0 болгож шинэчиллээ');
+        });
+        document.getElementById('btn-save-pin').addEventListener('click', () => {
+            const candidate = newPinInput.value.trim();
+            if (candidate.length < 4) {
+                showToast('PIN дор хаяж 4 оронтой байна');
+                return;
+            }
+            state.helperPin = candidate;
+            newPinInput.value = '';
+            saveState();
+            showToast('Шинэ PIN хадгалагдлаа 🔒');
+        });
+        document.getElementById('btn-streak-save').addEventListener('click', () => {
+            const val = Math.min(30, Math.max(0, parseInt(streakInput.value, 10) || 0));
+            if (val !== state.streak || val !== effectiveStreak()) {
+                // Manual change: let the streak continue from today/yesterday instead of expiring
+                state.freezesUsed = 0;
+                if (state.lastCompletedDate !== getTodayStr()) {
+                    state.lastCompletedDate = val > 0 ? shiftDateStr(-1) : null;
+                }
+            }
+            state.streak = val;
+            saveState();
+            editorModal.classList.add('hidden');
+            if (val === 30) {
+                showRobloxCelebration();
+            } else {
+                showToast(`Өдрийг ${val} / 30 болгож хадгаллаа`);
+            }
+        });
+
+        const syncModal = document.getElementById('modal-sync');
+        document.getElementById('btn-open-sync').addEventListener('click', () => {
+            document.getElementById('modal-sync-code').textContent = formatSyncCode(getSyncCode());
+            syncModal.classList.remove('hidden');
+        });
+        document.getElementById('btn-close-sync').addEventListener('click', () => syncModal.classList.add('hidden'));
+
+        document.getElementById('btn-link-code').addEventListener('click', () => {
+            const input = document.getElementById('input-link-code');
+            const code = normalizeCode(input.value);
+            if (code.length < 8) {
+                showToast('Код дор хаяж 8 тэмдэгттэй байна');
+                return;
+            }
+            try { localStorage.setItem(SYNC_CODE_KEY, code); } catch (e) {}
+            showToast('Холбогдлоо! Дахин ачаалж байна...');
+            setTimeout(() => location.reload(), 900);
+        });
+
+        // 30-Day Roblox Celebration Modal
+        const celebrationModal = document.getElementById('modal-roblox-celebration');
+        document.getElementById('btn-close-celebration').addEventListener('click', () => {
+            celebrationModal.classList.add('hidden');
+        });
+        document.getElementById('btn-reset-new-month').addEventListener('click', () => {
+            celebrationModal.classList.add('hidden');
+            openPinPrompt();
+        });
+
+        // Boot up
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            if (typeof renderLevels === 'function') renderLevels();
+            if (typeof initTalkMode === 'function') initTalkMode();
+        });
+    </script>
+
+    <!-- Firebase Cloud Storage Sync (falls back to on-device saving when not configured / offline) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        /* ===== PASTE YOUR FIREBASE KEYS HERE (Firebase console -> Project settings -> Your apps -> Web app) ===== */
+        const FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCS5AXDGjlNVLDuGsBbOyEinc6RqEddX-0",
+            authDomain: "uguulber.firebaseapp.com",
+            projectId: "uguulber",
+            appId: "1:107388162891:web:1b2f00c5270abd02ed0ece"
+        };
+        /* ============================================================================================ */
+
+        const badge = document.getElementById('cloud-sync-badge');
+        const badgeText = document.getElementById('cloud-sync-text');
+        const modalStatus = document.getElementById('modal-sync-status');
+        const modalNote = document.getElementById('modal-user-id');
+
+        function setSyncUI(statusText, isOnline) {
+            if (badgeText) badgeText.textContent = statusText;
+            if (modalStatus) modalStatus.textContent = statusText;
+            if (badge) {
+                badge.className = isOnline
+                    ? 'inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0'
+                    : 'inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 shrink-0';
+            }
+        }
+
+        function setNote(text) {
+            if (modalNote) modalNote.textContent = text;
+        }
+
+        async function initCloudSync() {
+            try {
+                const cfg = (typeof __firebase_config !== 'undefined' && __firebase_config)
+                    ? JSON.parse(__firebase_config)
+                    : FIREBASE_CONFIG;
+
+                if (!cfg || !cfg.apiKey || String(cfg.apiKey).startsWith('PASTE')) {
+                    setSyncUI('Офлайн', false);
+                    setNote('Cloud тохируулаагүй байна — зөвхөн энэ төхөөрөмж дээр хадгална');
+                    return;
+                }
+
+                const app = initializeApp(cfg);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+                await signInAnonymously(auth);
+
+                // Same sync code on every device = same document = same progress
+                const progressRef = doc(db, 'progress', window.__getSyncCode());
+                setNote('Cloud холбогдсон');
+
+                window.__cloudSaveHook = (payload) => {
+                    setSyncUI(navigator.onLine ? 'Хадгалж...' : 'Офлайн', navigator.onLine);
+                    setDoc(progressRef, payload, { merge: true })
+                        .then(() => setSyncUI('Хадгалагдсан', true))
+                        .catch((err) => {
+                            console.warn('Cloud save failed:', err);
+                            setSyncUI('Офлайн', false);
+                        });
+                };
+
+                let firstSnapshot = true;
+                onSnapshot(progressRef, (snap) => {
+                    const local = window.__getCurrentStatePayload();
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        const applied = window.__applyCloudState(data);
+                        // Local copy is newer than the cloud copy: push it up (first load only)
+                        if (firstSnapshot && !applied && local.updatedAt > (data.updatedAt || 0)) {
+                            window.__cloudSaveHook(local);
+                        }
+                    } else if (firstSnapshot && local.updatedAt > 0) {
+                        window.__cloudSaveHook(local);
+                    }
+                    firstSnapshot = false;
+                    setSyncUI(snap.metadata.fromCache ? 'Офлайн' : 'Хадгалагдсан', !snap.metadata.fromCache);
+                }, (err) => {
+                    console.warn('Cloud listener error:', err);
+                    setSyncUI('Офлайн', false);
+                    setNote('Cloud алдаа — Firebase дүрмээ шалгана уу');
+                });
+
+                window.addEventListener('offline', () => setSyncUI('Офлайн', false));
+                window.addEventListener('online', () => setSyncUI('Хадгалагдсан', true));
+            } catch (e) {
+                console.warn('Firebase init skipped/offline:', e);
+                setSyncUI('Офлайн', false);
+                setNote('Cloud холбогдож чадсангүй — энэ төхөөрөмж дээр хадгалж байна');
+            }
+        }
+
+        initCloudSync();
+    </script>
+</body>
+</html>
